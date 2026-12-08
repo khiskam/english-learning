@@ -1,0 +1,115 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cards}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cards}
+      POSTGRES_DB: ${POSTGRES_DB:-english_learning}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cards} -d ${POSTGRES_DB:-english_learning}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cards}:${POSTGRES_PASSWORD:-cards}@postgres:5432/${POSTGRES_DB:-english_learning}?schema=public
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in .env}
+      CSRF_SECRET: ${CSRF_SECRET:?Set CSRF_SECRET in .env}
+      FRONTEND_ORIGINS: http://localhost:8080,http://localhost:5173
+      TTS_PROVIDER: piper
+      TTS_VOICE: en_US-lessac-medium
+      PIPER_COMMAND: /opt/piper-venv/bin/python
+      PIPER_MODEL: en_US-lessac-medium
+      PIPER_DATA_DIR: /opt/piper-voices
+      FFMPEG_COMMAND: ffmpeg
+      AUDIO_STORAGE_PATH: /var/lib/english-cards/audio
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - audio-data:/var/lib/english-cards/audio
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 45s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres-test:
+    image: postgres:17-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: cards
+      POSTGRES_PASSWORD: cards
+      POSTGRES_DB: english_learning_test
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-test-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cards -d english_learning_test"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend-test:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: sh -c "pnpm --filter @english-learning/backend run db:migrate && pnpm --filter @english-learning/backend run start:dev"
+    environment:
+      NODE_ENV: test
+      PORT: 3000
+      DATABASE_URL: postgresql://cards:cards@postgres-test:5432/english_learning_test?schema=public
+      JWT_ACCESS_SECRET: test-access-secret-at-least-32-characters-long
+      JWT_REFRESH_SECRET: test-refresh-secret-at-least-32-characters
+      CSRF_SECRET: test-csrf-secret-at-least-32-characters-long
+      FRONTEND_ORIGINS: http://127.0.0.1:5173
+      TTS_PROVIDER: mock
+      TTS_VOICE: en_US-lessac-medium
+      PIPER_MODEL: en_US-lessac-medium
+      PIPER_DATA_DIR: /opt/piper-voices
+      AUDIO_STORAGE_PATH: /tmp/english-cards-test-audio
+    ports:
+      - "3001:3000"
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+volumes:
+  postgres-data:
+  postgres-test-data:
+  audio-data:

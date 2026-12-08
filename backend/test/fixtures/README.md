@@ -1,0 +1,1 @@
+`mock.mp3` is a fixture used only by non-production browser and API tests. It was synthesized from the public-domain sentence “The quick brown fox jumps over the lazy dog” with Piper's `en_US-lessac-medium` voice. The voice model is published under the MIT License in the [Piper voices repository](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/lessac/medium).

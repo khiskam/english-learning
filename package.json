@@ -1,0 +1,21 @@
+{
+  "name": "english-learning-cards",
+  "private": true,
+  "packageManager": "pnpm@10.28.1",
+  "engines": {
+    "node": ">=24.15.0"
+  },
+  "scripts": {
+    "lint": "pnpm --filter @english-learning/backend run lint && pnpm --filter @english-learning/frontend run lint",
+    "typecheck": "pnpm --filter @english-learning/backend run typecheck && pnpm --filter @english-learning/frontend run typecheck",
+    "test": "pnpm --filter @english-learning/backend run test && pnpm --filter @english-learning/frontend run test",
+    "build": "pnpm --filter @english-learning/backend run build && pnpm --filter @english-learning/frontend run build"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/engines",
+      "argon2",
+      "prisma"
+    ]
+  }
+}

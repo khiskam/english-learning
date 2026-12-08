@@ -1,0 +1,264 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AudioStatus {
+  pending
+  ready
+  failed
+}
+
+enum Rating {
+  again
+  hard
+  good
+  easy
+}
+
+enum StudyState {
+  new
+  learning
+  review
+  relearning
+}
+
+enum QuotaKind {
+  new
+  review
+}
+
+model User {
+  id             String          @id @default(uuid()) @db.Uuid
+  displayName    String          @db.VarChar(100)
+  email          String          @unique @db.VarChar(320)
+  passwordHash   String          @db.VarChar(255)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+  sessions       AuthSession[]
+  decks          Deck[]
+  studySettings  StudySettings?
+  studyDayUsages StudyDayUsage[]
+  studyDayCards  StudyDayCard[]
+  studySessions  StudySession[]
+
+  @@map("users")
+}
+
+model AuthSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  refreshTokenHash String    @db.VarChar(255)
+  expiresAt        DateTime  @db.Timestamptz(3)
+  revokedAt        DateTime? @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model Deck {
+  id             String             @id @default(uuid()) @db.Uuid
+  userId         String             @db.Uuid
+  name           String             @db.VarChar(120)
+  description    String             @default("") @db.VarChar(2000)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cards          Card[]
+  studySettings  DeckStudySettings?
+  studyDayUsages StudyDayUsage[]
+  studySessions  StudySession[]
+
+  @@index([userId, name])
+  @@map("decks")
+}
+
+model AudioAsset {
+  id          String   @id @default(uuid()) @db.Uuid
+  contentHash String   @unique @db.Char(64)
+  storageKey  String   @unique @db.VarChar(255)
+  mimeType    String   @default("audio/mpeg") @db.VarChar(100)
+  byteSize    Int
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  cards       Card[]   @relation("ExampleAudioAsset")
+  wordCards   Card[]   @relation("WordAudioAsset")
+
+  @@map("audio_assets")
+}
+
+model Card {
+  id                           String      @id @default(uuid()) @db.Uuid
+  deckId                       String      @db.Uuid
+  word                         String      @db.VarChar(300)
+  definition                   String?     @db.VarChar(1000)
+  translation                  String      @db.VarChar(300)
+  exampleEn                    String      @db.VarChar(1000)
+  exampleRu                    String?     @db.VarChar(1000)
+  repetitions                  Int         @default(0)
+  intervalDays                 Int         @default(0)
+  easeFactor                   Decimal     @default(2.5) @db.Decimal(4, 2)
+  dueAt                        DateTime    @default(now()) @db.Timestamptz(3)
+  reviewVersion                Int         @default(0)
+  studyState                   StudyState  @default(new)
+  learningStep                 Int         @default(0)
+  firstStudiedAt               DateTime?   @db.Timestamptz(3)
+  previousIntervalDays         Int?
+  audioStatus                  AudioStatus @default(pending)
+  audioRevision                Int         @default(0)
+  audioGenerationStartedAt     DateTime?   @db.Timestamptz(3)
+  audioAssetId                 String?     @db.Uuid
+  wordAudioStatus              AudioStatus @default(pending)
+  wordAudioRevision            Int         @default(0)
+  wordAudioGenerationStartedAt DateTime?   @db.Timestamptz(3)
+  wordAudioAssetId             String?     @db.Uuid
+  createdAt                    DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt                    DateTime    @updatedAt @db.Timestamptz(3)
+  deck                         Deck        @relation(fields: [deckId], references: [id], onDelete: Cascade)
+  audioAsset                   AudioAsset? @relation("ExampleAudioAsset", fields: [audioAssetId], references: [id], onDelete: SetNull)
+  wordAudioAsset               AudioAsset? @relation("WordAudioAsset", fields: [wordAudioAssetId], references: [id], onDelete: SetNull)
+  reviews                      ReviewLog[]
+
+  @@index([deckId, studyState, dueAt, id])
+  @@index([studyState, dueAt, id])
+  @@index([audioAssetId])
+  @@index([wordAudioAssetId])
+  @@map("cards")
+}
+
+model ReviewLog {
+  id            String      @id @default(uuid()) @db.Uuid
+  cardId        String      @db.Uuid
+  rating        Rating
+  reviewedAt    DateTime    @default(now()) @db.Timestamptz(3)
+  intervalDays  Int
+  easeFactor    Decimal     @db.Decimal(4, 2)
+  reviewVersion Int
+  beforeState   StudyState?
+  afterState    StudyState?
+  card          Card        @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@unique([cardId, reviewVersion])
+  @@index([cardId, reviewedAt])
+  @@index([reviewedAt])
+  @@map("review_logs")
+}
+
+model StudySettings {
+  id                     String    @id @default(uuid()) @db.Uuid
+  userId                 String    @unique @db.Uuid
+  newCardsPerDay         Int       @default(10)
+  reviewsPerDay          Int       @default(100)
+  sessionSize            Int       @default(20)
+  learningSteps          Json      @default("[1,10]")
+  relearningSteps        Json      @default("[10]")
+  graduatingIntervalDays Int       @default(1)
+  easyIntervalDays       Int       @default(4)
+  newOrder               String    @default("added") @db.VarChar(20)
+  newAfterReviewLimit    Boolean   @default(false)
+  timezone               String    @default("UTC") @db.VarChar(100)
+  dayStartHour           Int       @default(4)
+  pendingTimezone        String?   @db.VarChar(100)
+  pendingDayStartHour    Int?
+  pendingEffectiveAt     DateTime? @db.Timestamptz(3)
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("study_settings")
+}
+
+model DeckStudySettings {
+  id                     String   @id @default(uuid()) @db.Uuid
+  deckId                 String   @unique @db.Uuid
+  newCardsPerDay         Int?
+  reviewsPerDay          Int?
+  sessionSize            Int?
+  learningSteps          Json?
+  relearningSteps        Json?
+  graduatingIntervalDays Int?
+  easyIntervalDays       Int?
+  newOrder               String?  @db.VarChar(20)
+  newAfterReviewLimit    Boolean?
+  createdAt              DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime @updatedAt @db.Timestamptz(3)
+  deck                   Deck     @relation(fields: [deckId], references: [id], onDelete: Cascade)
+
+  @@map("deck_study_settings")
+}
+
+model StudyDayUsage {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  deckId         String?   @db.Uuid
+  dayKey         String    @db.VarChar(10)
+  timezone       String    @db.VarChar(100)
+  startsAt       DateTime  @db.Timestamptz(3)
+  endsAt         DateTime  @db.Timestamptz(3)
+  newCount       Int       @default(0)
+  reviewCount    Int       @default(0)
+  bootstrappedAt DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deck           Deck?     @relation(fields: [deckId], references: [id], onDelete: SetNull)
+  scopeKey       String    @default("all") @db.VarChar(40)
+
+  @@unique([userId, dayKey, scopeKey])
+  @@index([userId, dayKey])
+  @@map("study_day_usages")
+}
+
+model StudyDayCard {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  dayKey    String    @db.VarChar(10)
+  cardId    String    @db.Uuid
+  quotaKind QuotaKind
+  deckId    String?   @db.Uuid
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dayKey, cardId])
+  @@index([userId, dayKey, quotaKind])
+  @@map("study_day_cards")
+}
+
+model StudySession {
+  id          String             @id @default(uuid()) @db.Uuid
+  userId      String             @db.Uuid
+  deckId      String?            @db.Uuid
+  dayKey      String             @db.VarChar(10)
+  targetCount Int
+  answerCount Int                @default(0)
+  finishedAt  DateTime?          @db.Timestamptz(3)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime           @updatedAt @db.Timestamptz(3)
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deck        Deck?              @relation(fields: [deckId], references: [id], onDelete: SetNull)
+  items       StudySessionItem[]
+
+  @@index([userId, finishedAt, createdAt])
+  @@map("study_sessions")
+}
+
+model StudySessionItem {
+  id          String       @id @default(uuid()) @db.Uuid
+  sessionId   String       @db.Uuid
+  cardId      String       @db.Uuid
+  position    Int
+  processedAt DateTime?    @db.Timestamptz(3)
+  answerCount Int          @default(0)
+  session     StudySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, cardId])
+  @@unique([sessionId, position])
+  @@index([cardId])
+  @@map("study_session_items")
+}
