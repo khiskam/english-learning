@@ -1,8 +1,8 @@
 # Wordwise Frontend
 
-React-приложение с колодами, тренировками и статистикой. Vite перенаправляет запросы `/api` на локальный NestJS по адресу `http://localhost:3000`. Адрес можно переопределить через `API_PROXY_TARGET`.
+The React app for managing decks, reviewing flashcards, and tracking study progress. Vite proxies `/api` requests to the local NestJS server at `http://localhost:3000`. Set `API_PROXY_TARGET` to use a different address.
 
-Для настройки PostgreSQL и API см. [локальный запуск](../README.md#local-development). Из корня репозитория выполните:
+Follow the [local development instructions](../README.md#local-development) to set up PostgreSQL and the API. Run these commands from the repository root.
 
 ```sh
 pnpm install --frozen-lockfile

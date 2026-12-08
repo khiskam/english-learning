@@ -1,6 +1,6 @@
 # Backend
 
-NestJS REST API для приложения Wordwise. Установка зависимостей выполняется из корня монорепозитория через pnpm.
+The Wordwise REST API, built with NestJS. Install dependencies with pnpm from the monorepo root.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -9,7 +9,7 @@ pnpm --filter @english-learning/backend run db:migrate
 pnpm --filter @english-learning/backend run start:dev
 ```
 
-Переменные окружения описаны в корневом [`README.md`](../README.md) и шаблоне [`.env.example`](../.env.example). Для локального запуска нужны PostgreSQL, Python с Piper TTS и FFmpeg. Проверки и сборка запускаются из корня:
+See the root [`README.md`](../README.md) and the [`.env.example`](../.env.example) template for environment variables. Local development requires PostgreSQL, Python with Piper TTS, and FFmpeg. Run the checks and build from the repository root.
 
 ```sh
 pnpm --filter @english-learning/backend run lint
