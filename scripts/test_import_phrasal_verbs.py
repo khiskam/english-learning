@@ -62,12 +62,12 @@ def make_workbook(path: Path, headers: list[str], data_rows: list[list[str]], in
 
 
 class ImportPhasalVerbWorkbookTests(unittest.TestCase):
-    def test_maps_expected_russian_headers_to_api_fields(self):
+    def test_maps_expected_headers_to_api_fields(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / 'cards.xlsx'
             make_workbook(
                 path,
-                ['Фразовый глагол', 'Перевод', 'Описание на английском', 'Пример'],
+                ['Выражение', 'Перевод', 'Описание на английском', 'Пример'],
                 [['call off', 'отменить', 'to cancel an event', 'They called off the meeting.']],
             )
             self.assertEqual(
@@ -81,12 +81,20 @@ class ImportPhasalVerbWorkbookTests(unittest.TestCase):
                 }],
             )
 
+    def test_rejects_noncanonical_expression_headers(self):
+        for header in ('', 'Идиома', 'Фразовый глагол', 'Коллокация', 'Word'):
+            with self.subTest(header=header), TemporaryDirectory() as temp:
+                path = Path(temp) / 'cards.xlsx'
+                make_workbook(path, [header, 'Перевод', 'Описание на английском', 'Пример'], [])
+                with self.assertRaisesRegex(ValueError, 'column 1.*Выражение'):
+                    read_workbook(path)
+
     def test_preserves_duplicate_source_rows_for_import_summary(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / 'cards.xlsx'
             make_workbook(
                 path,
-                ['Фразовый глагол', 'Перевод', 'Описание на английском', 'Пример'],
+                ['Выражение', 'Перевод', 'Описание на английском', 'Пример'],
                 [
                     ['', '', '', ''],
                     ['  CALL   OFF ', 'Отменить', 'to cancel an event', 'They called off the match.'],
@@ -104,7 +112,7 @@ class ImportPhasalVerbWorkbookTests(unittest.TestCase):
             path = Path(temp) / 'cards.xlsx'
             make_workbook(
                 path,
-                ['Фразовый глагол', 'Перевод', 'Описание на английском', 'Пример'],
+                ['Выражение', 'Перевод', 'Описание на английском', 'Пример'],
                 [['call off', '', 'to cancel an event', 'They called off the meeting.']],
             )
             with self.assertRaisesRegex(ValueError, 'row 2.*Перевод'):
@@ -115,17 +123,17 @@ class ImportPhasalVerbWorkbookTests(unittest.TestCase):
             path = Path(temp) / 'cards.xlsx'
             make_workbook(
                 path,
-                ['Перевод', 'Фразовый глагол', 'Описание на английском', 'Пример'],
+                ['Перевод', 'Выражение', 'Описание на английском', 'Пример'],
                 [['отменить', 'call off', 'to cancel an event', 'They called off the meeting.']],
             )
-            with self.assertRaisesRegex(ValueError, 'column 1.*Фразовый глагол'):
+            with self.assertRaisesRegex(ValueError, 'column 1.*Выражение'):
                 read_workbook(path)
 
     def test_rejects_missing_expected_headers(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / 'cards.xlsx'
-            make_workbook(path, ['Word', 'Translation', 'Definition', 'Example'], [])
-            with self.assertRaisesRegex(ValueError, 'Фразовый глагол'):
+            make_workbook(path, ['Выражение', 'Translation', 'Definition', 'Example'], [])
+            with self.assertRaisesRegex(ValueError, 'column 2.*Перевод'):
                 read_workbook(path)
 
     def test_rejects_field_over_api_limit(self):
@@ -133,7 +141,7 @@ class ImportPhasalVerbWorkbookTests(unittest.TestCase):
             path = Path(temp) / 'cards.xlsx'
             make_workbook(
                 path,
-                ['Фразовый глагол', 'Перевод', 'Описание на английском', 'Пример'],
+                ['Выражение', 'Перевод', 'Описание на английском', 'Пример'],
                 [['go on', 'продолжать', 'to continue', 'x' * 1001]],
             )
             with self.assertRaisesRegex(ValueError, 'row 2.*1000'):
@@ -144,7 +152,7 @@ class ImportPhasalVerbWorkbookTests(unittest.TestCase):
             path = Path(temp) / 'inline.xlsx'
             make_workbook(
                 path,
-                ['Фразовый глагол', 'Перевод', 'Описание на английском', 'Пример'],
+                ['Выражение', 'Перевод', 'Описание на английском', 'Пример'],
                 [['come across', 'случайно встретить', 'to find or meet by chance', 'I came across an old photo.']],
                 inline=True,
             )
@@ -501,7 +509,7 @@ class WordwiseApiTests(unittest.TestCase):
             path = Path(temp) / 'cards.xlsx'
             make_workbook(
                 path,
-                ['Фразовый глагол', 'Перевод', 'Описание на английском', 'Пример'],
+                ['Выражение', 'Перевод', 'Описание на английском', 'Пример'],
                 [['go on', 'продолжать', 'to continue', 'Go on.']],
             )
             with patch.dict(os.environ, {
@@ -523,7 +531,7 @@ class WordwiseApiTests(unittest.TestCase):
             path = Path(temp) / 'cards.xlsx'
             make_workbook(
                 path,
-                ['Фразовый глагол', 'Перевод', 'Описание на английском', 'Пример'],
+                ['Выражение', 'Перевод', 'Описание на английском', 'Пример'],
                 [['go on', 'продолжать', 'to continue', 'Go on.']],
             )
             with patch.dict(os.environ, {
@@ -546,7 +554,7 @@ class WordwiseApiTests(unittest.TestCase):
             path = Path(temp) / 'reordered.xlsx'
             make_workbook(
                 path,
-                ['Перевод', 'Фразовый глагол', 'Описание на английском', 'Пример'],
+                ['Перевод', 'Выражение', 'Описание на английском', 'Пример'],
                 [['отменить', 'call off', 'to cancel an event', 'They called off the meeting.']],
             )
             with patch.dict(os.environ, {
@@ -566,7 +574,7 @@ class WordwiseApiTests(unittest.TestCase):
             path = Path(temp) / 'duplicates.xlsx'
             make_workbook(
                 path,
-                ['Фразовый глагол', 'Перевод', 'Описание на английском', 'Пример'],
+                ['Выражение', 'Перевод', 'Описание на английском', 'Пример'],
                 [
                     ['go on', 'продолжать', 'to continue', 'Go on.'],
                     [' GO   ON ', 'ПРОДОЛЖАТЬ', 'to carry on', 'Please go on.'],
@@ -593,7 +601,7 @@ class WordwiseApiTests(unittest.TestCase):
             path = Path(temp) / 'cards.xlsx'
             make_workbook(
                 path,
-                ['Фразовый глагол', 'Перевод', 'Описание на английском', 'Пример'],
+                ['Выражение', 'Перевод', 'Описание на английском', 'Пример'],
                 [['go on', 'продолжать', 'to continue', 'Go on.']],
             )
             with patch.dict(os.environ, {

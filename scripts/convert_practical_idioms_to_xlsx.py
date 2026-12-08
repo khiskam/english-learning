@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
-"""Export Practical English idioms Anki notes to translated-idioms XLSX format."""
+"""Export translated Anki vocabulary notes to a Wordwise XLSX workbook."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
-import shutil
 import sqlite3
+import xml.etree.ElementTree as ET
 import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-MID_PRACTICAL_IDIOM = 1635495169890
-HEADERS = ['Идиома', 'Перевод', 'Описание на английском', 'Пример']
-SHEET_NAME = 'Idioms'
-TABLE_NAME = 'Idioms'
+NOTE_FIELDS = ('Вопрос', 'Ответ', 'Remark', 'Sample')
+HEADERS = ['Выражение', 'Перевод', 'Описание на английском', 'Пример']
+SHEET_NAME = 'Cards'
+TABLE_NAME = 'Cards'
 BULLET_PATTERN = re.compile(r'[•·●○▪▫◦‣⁃∙]')
 DEFINITION_TAIL_MARKERS = (
     'as for instance',
@@ -182,27 +184,49 @@ def xml_escape(value: str) -> str:
 
 
 def connect_anki_db(path: Path) -> sqlite3.Connection:
-    connection = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+    connection = sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)
     connection.create_collation('unicase', unicase_compare)
     return connection
 
 
-def load_idiom_rows(db_path: Path) -> list[list[str]]:
+def load_card_rows(db_path: Path, note_type_id: int | None = None) -> list[list[str]]:
     connection = connect_anki_db(db_path)
     try:
         cursor = connection.cursor()
+        candidates = [
+            candidate
+            for (candidate,) in cursor.execute(
+                '''
+                SELECT fields.ntid FROM fields
+                WHERE fields.name IN (?, ?, ?, ?)
+                  AND EXISTS (SELECT 1 FROM notes WHERE notes.mid = fields.ntid)
+                GROUP BY fields.ntid
+                HAVING COUNT(DISTINCT fields.name) = ?
+                ''',
+                (*NOTE_FIELDS, len(NOTE_FIELDS)),
+            )
+        ]
+        if note_type_id is not None:
+            candidates = [candidate for candidate in candidates if candidate == note_type_id]
+        if not candidates:
+            scope = 'the database' if note_type_id is None else f'note type {note_type_id}'
+            raise ValueError(f'No notes in {scope} with fields: {", ".join(NOTE_FIELDS)}')
+        if len(candidates) > 1:
+            ids = ', '.join(map(str, candidates))
+            raise ValueError(f'Multiple compatible note types found ({ids}). Use --note-type-id.')
+        selected_id = candidates[0]
         field_names = [
             row[0]
             for row in cursor.execute(
                 'SELECT name FROM fields WHERE ntid=? ORDER BY ord',
-                (MID_PRACTICAL_IDIOM,),
+                (selected_id,),
             )
         ]
         index = {name: position for position, name in enumerate(field_names)}
         rows: list[tuple[str, list[str]]] = []
         for (raw_fields,) in cursor.execute(
             'SELECT flds FROM notes WHERE mid=?',
-            (MID_PRACTICAL_IDIOM,),
+            (selected_id,),
         ):
             parts = raw_fields.split('\x1f')
             data = {
@@ -227,31 +251,38 @@ def load_idiom_rows(db_path: Path) -> list[list[str]]:
     return [values for _, values in rows]
 
 
-def table_relationship_id(template_xlsx: Path) -> str:
-    with zipfile.ZipFile(template_xlsx) as archive:
-        relationships = archive.read('xl/worksheets/_rels/sheet1.xml.rels').decode('utf-8')
-    match = re.search(
-        r'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table"\s+'
-        r'Target="[^"]+"\s+Id="([^"]+)"',
-        relationships,
-    )
-    if not match:
-        raise ValueError('Template worksheet is missing a table relationship id')
-    return match.group(1)
+def template_relationship(
+    archive: zipfile.ZipFile, source_part: str, kind: str
+) -> tuple[str, str]:
+    directory, filename = posixpath.split(source_part)
+    relationships_part = posixpath.join(directory, '_rels', f'{filename}.rels')
+    relationships = ET.fromstring(archive.read(relationships_part))
+    matches = [
+        relation for relation in relationships
+        if relation.attrib['Type'].endswith(f'/{kind}')
+    ]
+    if len(matches) != 1:
+        raise ValueError(f'Template must have exactly one {kind} relationship in {source_part}')
+    relation = matches[0]
+    target = relation.attrib['Target']
+    part = posixpath.normpath(posixpath.join(directory, target)).lstrip('/')
+    return relation.attrib['Id'], part
 
 
-def build_sheet_xml(rows: list[list[str]], *, table_part_id: str) -> str:
+def build_sheet_xml(
+    rows: list[list[str]], *, table_part_id: str, header_style: str, first_row_style: str
+) -> str:
     sheet_rows = [
         '<x:row r="1" ht="30" customHeight="1">'
         + ''.join(
-            f'<x:c r="{chr(ord("A") + column)}1" s="6" t="str">'
+            f'<x:c r="{chr(ord("A") + column)}1" s="{header_style}" t="str">'
             f'<x:v>{xml_escape(header)}</x:v></x:c>'
             for column, header in enumerate(HEADERS)
         )
         + '</x:row>'
     ]
     for row_number, values in enumerate(rows, start=2):
-        style = '7' if row_number == 2 else '0'
+        style = first_row_style if row_number == 2 else '0'
         cells = []
         for column, value in enumerate(values):
             reference = f'{chr(ord("A") + column)}{row_number}'
@@ -285,12 +316,12 @@ def build_sheet_xml(rows: list[list[str]], *, table_part_id: str) -> str:
     )
 
 
-def build_workbook_xml() -> str:
+def build_workbook_xml(sheet_id: str) -> str:
     return (
         '<?xml version="1.0" encoding="utf-8"?>'
         '<x:workbook xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
         f'<x:sheets><x:sheet name="{xml_escape(SHEET_NAME)}" sheetId="1" '
-        'r:id="R011ad3791aae415c" '
+        f'r:id="{sheet_id}" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" />'
         '</x:sheets></x:workbook>'
     )
@@ -319,24 +350,37 @@ def write_workbook(
     output_xlsx: Path,
     rows: list[list[str]],
 ) -> None:
+    if output_xlsx.resolve() == template_xlsx.resolve():
+        raise ValueError('Output workbook must have a different path from the template')
     output_xlsx.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(template_xlsx, output_xlsx)
-    table_part_id = table_relationship_id(template_xlsx)
-    replacements = {
-        'xl/workbook.xml': build_workbook_xml(),
-        'xl/worksheets/sheet1.xml': build_sheet_xml(rows, table_part_id=table_part_id),
-        'xl/tables/table1.xml': build_table_xml(len(rows)),
-    }
-    temp_path = output_xlsx.with_suffix('.tmp.xlsx')
-    with zipfile.ZipFile(output_xlsx, 'r') as source, zipfile.ZipFile(
-        temp_path, 'w', compression=zipfile.ZIP_DEFLATED
-    ) as target:
-        for item in source.infolist():
-            payload = replacements.pop(item.filename, source.read(item.filename))
-            target.writestr(item, payload)
-        for name, payload in replacements.items():
-            target.writestr(name, payload.encode('utf-8'))
-    temp_path.replace(output_xlsx)
+    with zipfile.ZipFile(template_xlsx) as source, TemporaryDirectory(
+        dir=output_xlsx.parent
+    ) as temp_dir:
+        workbook_part = 'xl/workbook.xml'
+        sheet_id, sheet_part = template_relationship(source, workbook_part, 'worksheet')
+        table_id, table_part = template_relationship(source, sheet_part, 'table')
+        sheet = ET.fromstring(source.read(sheet_part))
+        styles = {
+            cell.attrib['r']: cell.attrib.get('s', '0')
+            for cell in sheet.findall('.//{*}sheetData/{*}row/{*}c')
+            if cell.attrib.get('r') in ('A1', 'A2')
+        }
+        replacements = {
+            workbook_part: build_workbook_xml(sheet_id),
+            sheet_part: build_sheet_xml(
+                rows, table_part_id=table_id,
+                header_style=styles.get('A1', '0'), first_row_style=styles.get('A2', '0'),
+            ),
+            table_part: build_table_xml(len(rows)),
+        }
+        temp_path = Path(temp_dir) / output_xlsx.name
+        with zipfile.ZipFile(temp_path, 'w', compression=zipfile.ZIP_DEFLATED) as target:
+            for item in source.infolist():
+                payload = replacements.pop(item.filename, None)
+                target.writestr(item, source.read(item) if payload is None else payload)
+            for name, payload in replacements.items():
+                target.writestr(name, payload)
+        temp_path.replace(output_xlsx)
 
 
 def write_inspect_ndjson(output_xlsx: Path, rows: list[list[str]]) -> None:
@@ -344,7 +388,7 @@ def write_inspect_ndjson(output_xlsx: Path, rows: list[list[str]]) -> None:
     records = [
         {
             'kind': 'workbook',
-            'id': 'wb/idioms',
+            'id': 'wb/cards',
             'sheets': 1,
             'tables': 1,
         },
@@ -370,27 +414,20 @@ def write_inspect_ndjson(output_xlsx: Path, rows: list[list[str]]) -> None:
 
 
 def main() -> int:
-    project_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        '--db',
-        type=Path,
-        default=project_root / 'outputs/.tmp/collection.anki2',
-        help='Anki collection SQLite (must contain Practical Idiom notes)',
+        '--db', type=Path, required=True,
+        help=f'Anki collection SQLite with fields {", ".join(NOTE_FIELDS)}',
     )
     parser.add_argument(
-        '--template',
-        type=Path,
-        default=project_root
-        / 'outputs/translated-phrasal-verbs/English_Phrasal_Verbs_EN-RU.xlsx',
-        help='Styled XLSX template to clone',
+        '--template', type=Path, required=True,
+        help='Styled XLSX template with one worksheet and one table',
     )
     parser.add_argument(
-        '--output',
-        type=Path,
-        default=project_root
-        / 'outputs/translated-idioms/English_Idioms_EN-RU.xlsx',
-        help='Destination workbook',
+        '--output', type=Path, required=True, help='Destination workbook',
+    )
+    parser.add_argument(
+        '--note-type-id', type=int, help='Select a note type when several match the fields',
     )
     args = parser.parse_args()
 
@@ -399,13 +436,13 @@ def main() -> int:
     if not args.template.is_file():
         raise SystemExit(f'Template workbook not found: {args.template}')
 
-    rows = load_idiom_rows(args.db)
-    if not rows:
-        raise SystemExit('No Practical Idiom notes found in the database')
-
-    write_workbook(args.template, args.output, rows)
-    write_inspect_ndjson(args.output, rows)
-    print(f'Wrote {len(rows)} idioms to {args.output}')
+    try:
+        rows = load_card_rows(args.db, args.note_type_id)
+        write_workbook(args.template, args.output, rows)
+        write_inspect_ndjson(args.output, rows)
+    except (OSError, ValueError, KeyError, sqlite3.Error, ET.ParseError, zipfile.BadZipFile) as error:
+        raise SystemExit(f'Error: {error}') from error
+    print(f'Wrote {len(rows)} cards to {args.output}')
     return 0
 
 

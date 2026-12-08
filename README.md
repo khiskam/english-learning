@@ -165,14 +165,16 @@ docker-compose.yml  App and test services
 
 Use `scripts/import_phrasal_verbs.py` to load cards into an existing deck. Create a deck in Wordwise and copy its UUID from the deck page URL. The script prompts for your email and password. For non-interactive runs, set `WORDWISE_EMAIL` and `WORDWISE_PASSWORD`.
 
-The importer expects these exact column headers in this order.
+Pass the workbook path with `--file` and the destination UUID with `--deck-id`. The first worksheet must have these four headers in order.
 
 | Header | Contents |
 | --- | --- |
-| `Идиома` | English expression |
+| `Выражение` | English word or expression |
 | `Перевод` | Translation |
 | `Описание на английском` | English definition |
 | `Пример` | Example sentence |
+
+For older workbooks, rename the first header to `Выражение` before importing. The Anki converter already writes these headers.
 
 Run a dry run first to see the import summary. Replace `DECK_UUID` with your deck's UUID.
 
@@ -196,3 +198,14 @@ python3 scripts/import_phrasal_verbs.py --file cards.xlsx --deck-id DECK_UUID \
 For local development, the default API URL is `http://localhost:3000` and the default origin is `http://localhost:5173`. With Docker Compose, use `--api-url http://localhost:8080 --origin http://localhost:8080`. You can also set `WORDWISE_API_URL` and `WORDWISE_ORIGIN`.
 
 The script skips cards with an existing match in the same deck after normalizing the expression and translation. If an error occurs, it reports the spreadsheet row and stops. Rerun the command to import the remaining cards.
+
+## Convert Anki notes to XLSX
+
+The converter finds note types with the fields `Вопрос`, `Ответ`, `Remark`, and `Sample`. If several matching types contain notes, the converter lists their IDs. Pass the desired ID with `--note-type-id`.
+
+Use a styled XLSX template containing one worksheet and one table.
+
+```sh
+python3 scripts/convert_practical_idioms_to_xlsx.py \
+  --db collection.anki2 --template template.xlsx --output cards.xlsx
+```

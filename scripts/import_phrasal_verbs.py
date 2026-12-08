@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import translated phrasal-verb cards into a Wordwise deck."""
+"""Import translated vocabulary cards into a Wordwise deck."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ DOC_REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationship
 PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships'
 
 HEADERS = {
-    'Идиома': 'word',
+    'Выражение': 'word',
     'Перевод': 'translation',
     'Описание на английском': 'definition',
     'Пример': 'exampleEn',
@@ -154,7 +154,7 @@ def _read_first_sheet(archive: zipfile.ZipFile) -> list[tuple[int, list[str]]]:
 
 
 def read_workbook(path: Path) -> list[dict[str, str]]:
-    """Read and validate the four-column translated phrasal-verb workbook."""
+    """Read a vocabulary workbook in the Wordwise XLSX format."""
     try:
         with zipfile.ZipFile(path) as archive:
             rows = _read_first_sheet(archive)
@@ -166,10 +166,10 @@ def read_workbook(path: Path) -> list[dict[str, str]]:
     if not rows:
         raise ValueError('Workbook has no header row')
     header_row_number, header_values = rows[0]
-    expected_headers = list(HEADERS)
     actual_headers = [value.strip() for value in header_values]
     while actual_headers and not actual_headers[-1]:
         actual_headers.pop()
+    expected_headers = list(HEADERS)
     if actual_headers != expected_headers:
         mismatch = next(
             (
@@ -188,14 +188,11 @@ def read_workbook(path: Path) -> list[dict[str, str]]:
             f'expected "{expected}", found "{actual}"; expected order: '
             + ', '.join(expected_headers)
         )
-    header_indexes = {header: index for index, header in enumerate(expected_headers)}
-
     cards = []
     for row_number, values in rows[1:]:
         card = {
             field: (values[index] if index < len(values) else '').strip()
-            for header, field in HEADERS.items()
-            for index in (header_indexes[header],)
+            for index, field in enumerate(HEADERS.values())
         }
         card['_source_row'] = str(row_number)
         if not any(card[field] for field in HEADERS.values()):
@@ -218,7 +215,6 @@ def read_workbook(path: Path) -> list[dict[str, str]]:
     return cards
 
 
-DEFAULT_DECK_ID = '034bb1c6-8f65-48d5-be8a-50515706356d'
 DEFAULT_API_URL = 'http://localhost:3000'
 DEFAULT_ORIGIN = 'http://localhost:5173'
 PAGE_SIZE = 100
@@ -453,17 +449,9 @@ def run_import(
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    default_file = (
-        Path(__file__).resolve().parents[1]
-        / 'outputs'
-        / 'translated-idioms'
-        / 'English_Idioms_EN-RU.xlsx'
-    )
-    parser = argparse.ArgumentParser(
-        description='Preview or import translated phrasal-verb cards into Wordwise.'
-    )
-    parser.add_argument('--file', type=Path, default=default_file, help='Source XLSX workbook')
-    parser.add_argument('--deck-id', default=DEFAULT_DECK_ID, help='Destination deck UUID')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--file', type=Path, required=True, help='Source XLSX workbook')
+    parser.add_argument('--deck-id', required=True, help='Destination deck UUID')
     parser.add_argument(
         '--api-url',
         default=os.environ.get('WORDWISE_API_URL', DEFAULT_API_URL),
@@ -485,7 +473,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--generate-word-audio',
         action='store_true',
-        help='Generate phrasal-verb audio for source cards whose audio is not ready',
+        help='Generate word or expression audio for source cards whose audio is not ready',
     )
     return parser
 
@@ -502,7 +490,7 @@ def main(argv: list[str] | None = None) -> int:
         api.login(email, password)
 
         def show_audio_progress(part, completed, total, row_number, status):
-            label = 'пример' if part == 'example' else 'фразовый глагол'
+            label = 'пример' if part == 'example' else 'слово или выражение'
             status_label = {
                 'ready': 'готово',
                 'failed': 'ошибка генерации',
