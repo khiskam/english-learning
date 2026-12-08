@@ -1,119 +1,115 @@
 # Wordwise
 
-Веб-приложение для изучения английских слов и выражений с интервальными повторениями. Интерфейс на русском, слова и примеры на английском.
+Wordwise is a web app for learning English words and expressions with spaced repetition. The interface is in Russian, and the study material is in English.
 
-- Собирайте свои колоды с переводами, определениями и примерами.
-- Слушайте произношение слов и примеров. Озвучка работает локально через Piper.
-- Оценивайте, насколько легко вспомнили слово. Wordwise рассчитает следующий интервал и покажет прогресс в статистике.
-- Настраивайте дневные лимиты новых карточек и повторений для всего приложения и отдельных колод.
+- Build flashcard decks with translations, definitions, and example sentences.
+- Listen to words and examples with audio generated locally by Piper.
+- Rate how easily you recalled each answer. Wordwise schedules your next review and shows your progress in the statistics view.
+- Set daily limits for new cards and reviews, with optional overrides for individual decks.
 
-**Стек** · React, TypeScript, Vite, NestJS, Prisma, PostgreSQL, Docker Compose.
+**Tech stack** · React, TypeScript, Vite, NestJS, Prisma, PostgreSQL, Docker Compose.
 
-[Быстрый запуск](#быстрый-запуск-через-docker-compose) · [Локальная разработка](#локальный-запуск-frontend-и-backend) · [Проверки](#проверки) · [Импорт карточек](#импорт-карточек-из-xlsx)
+[Quick start](#quick-start-with-docker-compose) · [Local development](#local-development) · [Checks](#checks) · [Import cards](#import-cards-from-xlsx)
 
-![Экран повторения Wordwise с демонстрационной карточкой, озвучкой и четырьмя оценками](docs/study-preview.png)
+![Wordwise review screen showing a sample flashcard, audio controls, and four rating buttons](docs/study-preview.png)
 
-## Требования
+## Requirements
 
-- Для запуска в контейнерах нужен Docker с Docker Compose v2.
-- Для локальной разработки нужны Node.js 24.15+ и pnpm 10.28.1. Для озвучки вне Docker также нужны Python 3.11+, FFmpeg и Piper с загруженной голосовой моделью.
+- Docker with Docker Compose v2 for the containerized setup.
+- Node.js 24.15 or later and pnpm 10.28.1 for local development. To generate audio outside Docker, you also need Python 3.11 or later, FFmpeg, and Piper with a downloaded voice model.
 
-## Быстрый запуск через Docker Compose
+## Quick start with Docker Compose
 
-1. Создайте локальный env-файл и задайте три разных секрета длиной не менее 32 символов:
+1. From the repository root, copy the environment template.
 
    ```sh
    cp .env.example .env
    ```
 
-   Замените `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` и `CSRF_SECRET` случайными значениями. Для генерации можно использовать `openssl rand -base64 36` трижды.
+   Set `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `CSRF_SECRET` to three different random values of at least 32 characters each. Run `openssl rand -base64 36` once per secret.
 
-2. Запустите сервисы:
+2. Build and start the services.
 
    ```sh
    docker compose up --build
    ```
 
-3. Откройте [http://localhost:8080](http://localhost:8080). Создайте аккаунт на экране регистрации, затем войдите. Swagger доступен по адресу [http://localhost:8080/api/docs](http://localhost:8080/api/docs).
+3. Open the app, create an account, and sign in. [Wordwise](http://localhost:8080) · [Swagger UI](http://localhost:8080/api/docs)
 
-Compose ждёт готовности PostgreSQL, применяет Prisma-миграции перед запуском API и проверяет готовность API до запуска интерфейса. Данные PostgreSQL и приватные MP3 хранятся в отдельных томах (`postgres-data`, `audio-data`). После `docker compose down` данные сохраняются. Команда `docker compose down -v` удаляет БД и аудио.
+Compose waits for PostgreSQL to become ready, applies the Prisma migrations, and checks the API before starting the frontend. PostgreSQL data and private MP3 files live in separate named volumes (`postgres-data` and `audio-data`). `docker compose down` stops the services and keeps both volumes. `docker compose down -v` deletes them.
 
-Первый build backend образа занимает больше времени: он устанавливает Piper и загружает голос `en_US-lessac-medium`. Внешний TTS API не используется.
+The first backend build installs Piper and downloads the `en_US-lessac-medium` voice. Audio generation runs locally.
 
-## Локальный запуск frontend и backend
+## Local development
 
-1. Установите зависимости из корня:
+1. Install dependencies from the repository root.
 
    ```sh
    pnpm install --frozen-lockfile
    ```
 
-2. Запустите PostgreSQL:
+2. Set up the root `.env` file and its three secrets as described in the [Docker quick start](#quick-start-with-docker-compose), then start PostgreSQL.
 
    ```sh
    docker compose up -d postgres
    ```
 
-3. Скопируйте env в backend, чтобы Prisma и NestJS увидели один набор переменных. В `backend/.env` оставьте `DATABASE_URL` с хостом `localhost`, создайте три секрета и задайте путь к установленным Piper, модели и FFmpeg:
+3. Copy the environment file to `backend/.env` so Prisma and NestJS use the same settings.
 
    ```sh
-   cp .env.example backend/.env
+   cp .env backend/.env
    ```
 
-   Сгенерируйте клиент и примените миграции:
+   In `backend/.env`, set the host in `DATABASE_URL` to `localhost` and use the same database name, username, and password as the Compose service. Set the Piper and FFmpeg commands and point `PIPER_DATA_DIR` to the directory containing the downloaded `en_US-lessac-medium` model. [Piper CLI setup](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md)
+
+4. Generate the Prisma client and apply migrations.
 
    ```sh
    pnpm --filter @english-learning/backend run db:generate
    pnpm --filter @english-learning/backend run db:migrate
    ```
 
-4. В двух терминалах запустите backend и frontend:
+5. Start the backend and frontend in separate terminals.
 
    ```sh
    pnpm --filter @english-learning/backend run start:dev
    pnpm --filter @english-learning/frontend run dev
    ```
 
-   Frontend доступен на `http://localhost:5173`, API — на `http://localhost:3000/api`, Swagger — на `http://localhost:3000/api/docs`.
+   [Frontend on port 5173](http://localhost:5173) · [Swagger UI on port 3000](http://localhost:3000/api/docs)
 
-Если backend запускается напрямую, установите Piper по [инструкции Piper](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md), загрузите модель `en_US-lessac-medium` и убедитесь, что FFmpeg доступен в `PATH`. Контейнерный запуск включает эти зависимости и служит воспроизводимым вариантом.
+## Configuration
 
-## Конфигурация
+Use `.env.example` as a template and keep real credentials in your local `.env` files.
 
-Основные параметры задаются через переменные окружения. Шаблон находится в `.env.example`; секреты туда помещать нельзя.
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection URL for the app |
+| `DATABASE_URL_TEST` | PostgreSQL URL for the separate test database. Its name must contain `test` as a segment, as in `english_learning_test`. |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `CSRF_SECRET` | Three distinct secrets of at least 32 characters each |
+| `FRONTEND_ORIGINS` | Comma-separated list of allowed origins |
+| `TTS_PROVIDER` | Use `piper` for real audio. `mock` is available outside production. |
+| `TTS_VOICE`, `PIPER_MODEL`, `PIPER_DATA_DIR` | Voice, model, and model directory settings |
+| `PIPER_COMMAND`, `FFMPEG_COMMAND` | Commands that invoke Piper and FFmpeg |
+| `AUDIO_STORAGE_PATH` | Private directory for generated MP3 files |
 
-| Переменная | Назначение |
-|---|---|
-| `DATABASE_URL` | PostgreSQL URL для приложения |
-| `DATABASE_URL_TEST` | отдельная тестовая БД; имя должно содержать отдельный сегмент `test` |
-| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `CSRF_SECRET` | независимые секреты длиной от 32 символов |
-| `FRONTEND_ORIGINS` | список разрешённых origin через запятую |
-| `TTS_PROVIDER` | `piper` для приложения; `mock` допускается только вне production |
-| `TTS_VOICE`, `PIPER_MODEL`, `PIPER_DATA_DIR` | параметры голоса и каталога модели |
-| `PIPER_COMMAND`, `FFMPEG_COMMAND` | команды Piper Python и FFmpeg |
-| `AUDIO_STORAGE_PATH` | закрытый каталог для MP3; он не выдаётся как static |
+The access cookie expires after 15 minutes and the refresh cookie after seven days. Both use `HttpOnly`. Refreshing a session rotates its token hash atomically. Requests that modify data pass Origin and CSRF checks.
 
-JWT access cookie живёт 15 минут, refresh cookie — 7 дней; оба флага HttpOnly. Обновление refresh токена атомарно ротирует хеш сессии. Все изменяющие запросы проходят проверку Origin и CSRF.
+## Checks
 
-## Проверки
-
-GitHub Actions запускает линтер, проверку типов, тесты frontend и backend и сборку при каждом обновлении `main` и в pull request.
-
-Команды из корня проекта:
+GitHub Actions runs linting, type checks, frontend and backend tests, and builds on pushes to `main` and on pull requests. After installing dependencies and generating the Prisma client, run the same checks locally from the repository root.
 
 ```sh
-pnpm --filter @english-learning/backend run lint
-pnpm --filter @english-learning/backend run typecheck
-pnpm --filter @english-learning/backend run test -- --runInBand
-pnpm --filter @english-learning/frontend run lint
-pnpm --filter @english-learning/frontend run typecheck
-pnpm --filter @english-learning/frontend run test -- --run
-pnpm --filter @english-learning/backend run build
-pnpm --filter @english-learning/frontend run build
-docker compose config
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+docker compose config --quiet
 ```
 
-Backend e2e требует отдельную тестовую БД с миграциями. `test:e2e` использует только `DATABASE_URL_TEST`, отказывается запускаться без него и проверяет сегмент `test` в имени БД; он никогда не берёт `DATABASE_URL` как запасной адрес:
+### Backend end-to-end tests
+
+Apply migrations to a separate test database before running the suite. The test runner requires `DATABASE_URL_TEST` and validates the `test` segment in the database name. The migration command reads `DATABASE_URL`.
 
 ```sh
 docker compose --profile test up -d postgres-test
@@ -123,74 +119,80 @@ DATABASE_URL_TEST='postgresql://cards:cards@localhost:5433/english_learning_test
   pnpm --filter @english-learning/backend run test:e2e
 ```
 
-Для Playwright запустите backend с `NODE_ENV=test`, `TTS_PROVIDER=mock` и `DATABASE_URL` на отдельную тестовую БД, затем:
+### Browser tests
+
+Start the test database and apply its migrations as shown in the [backend test setup](#backend-end-to-end-tests). With `backend/.env` configured as described in [Local development](#local-development), start a separate API from the repository root. Playwright uses the mock TTS provider and an MP3 fixture.
+
+```sh
+NODE_ENV=test PORT=3001 TTS_PROVIDER=mock \
+  DATABASE_URL='postgresql://cards:cards@localhost:5433/english_learning_test?schema=public' \
+  FRONTEND_ORIGINS=http://127.0.0.1:5173 \
+  AUDIO_STORAGE_PATH="$(mktemp -d)" \
+  pnpm --filter @english-learning/backend run start:dev
+```
+
+In a second terminal, install Chromium and run the browser tests.
 
 ```sh
 pnpm --filter @english-learning/frontend run test:e2e:install
 API_PROXY_TARGET=http://127.0.0.1:3001 pnpm --filter @english-learning/frontend run test:e2e
 ```
 
-Compose поднимает для браузерных тестов отдельные `postgres-test` и `backend-test`; тестовая БД опубликована только на порту 5433, backend — на 3001:
+## Application behavior
 
-```sh
-docker compose --profile test up -d --build postgres-test backend-test
-API_PROXY_TARGET=http://127.0.0.1:3001 pnpm --filter @english-learning/frontend run test:e2e
-docker compose --profile test down
-```
+- `GET /api/health` returns `{ "status": "ok" }`. Swagger UI is available at `/api/docs`.
+- Register in the web interface and sign in after creating the account. Each account can access its own data. Requests for missing resources or resources owned by another account return `404`.
+- Saving a card and generating its audio are separate operations. You can generate audio or retry a failed generation after saving the card.
+- By default, you can study up to 10 new cards and complete up to 100 reviews each day. Change the daily limits and learning steps in Study Settings (`Настройки обучения`). A deck can inherit the global limits or use its own.
+- The first **Good** rating on a new card schedules a learning step in under 10 minutes. Once the card completes its short learning steps, the scheduler moves it to an interval measured in days. When several short steps are due, the app picks the next card at random. Progress persists across reloads.
+- The app saves review history and scheduling updates in a single transaction. It stores timestamps in UTC and uses the configured time zone and study-day start for daily limits and charts. Changes to either setting take effect after the current study day ends.
+- The scheduling migration preserves existing review history, due dates, and card versions. Cards with an empty review history become new cards. Cards whose last rating was **Again** move to relearning.
+- Card API responses include `reviewHints` for all four ratings (`again`, `hard`, `good`, `easy`). The server computes those hints with the same scheduler that saves the review. Submitting a rating returns updated hints.
+- Generated MP3s are available through an authenticated endpoint. Deleting a card or editing its example detaches the audio asset. Unused assets remain in the shared cache, so the audio directory can grow over time.
+- Password recovery, email verification, AI-generated vocabulary, and background job processing are outside the current scope.
 
-Playwright использует mock MP3; генерация настоящего Piper отдельно проверялась локально на английском предложении. Не используйте production БД для e2e или ручного тестирования.
-
-## Приложение
-
-- `GET /api/health` возвращает только `{ "status": "ok" }`.
-- Swagger/OpenAPI: `/api/docs`.
-- Регистрируйтесь через интерфейс. Регистрация не входит в сессию автоматически; после создания аккаунта нужно войти.
-- Пользовательские данные всегда ограничиваются текущим владельцем. Чужие и отсутствующие ресурсы отвечают одинаковым `404`.
-- Новая карточка сохраняется независимо от результата TTS; аудио можно создать или повторить отдельно.
-- Все доступные по дневным лимитам повторения и новые слова входят в одну тренировку; дневные лимиты по умолчанию — 10 новых и 100 повторений. Меняйте лимиты и шаги на странице «Настройки обучения». В настройках колоды можно задать лимит для неё или оставить наследование общих значений.
-- Первое «Хорошо» новой карточки назначает короткий шаг «<10 минут»; после него карточка переходит к дневному интервалу. Карточка появляется снова только после назначенного интервала. Если готовы несколько карточек с короткими шагами, следующая выбирается случайно. Короткие шаги сохраняются на сервере и продолжаются после перезагрузки.
-- История и расписание записываются одной транзакцией. Даты хранятся в UTC; дневные лимиты и графики используют выбранный часовой пояс и начало учебного дня. Изменение зоны или границы применяется после окончания текущего учебного дня.
-- Миграция сохраняет историю, dueAt и версии карточек. Карточки без истории становятся новыми, а последняя оценка «Снова» переводит карточку в переучивание. Уже назначенные сроки массово не пересчитываются.
-- Ответы API карточек содержат `reviewHints` для всех четырёх оценок (`again`, `hard`, `good`, `easy`). Сервер рассчитывает подсказки тем же планировщиком, который сохраняет расписание; ответ на оценку возвращает обновлённые подсказки. Фронт только отображает полученные строки.
-- Хранится только локальное MP3. Для запуска вне контейнера нужен доступный Piper model и FFmpeg.
-- Удаление карточек и изменение примера отсоединяют аудиоактив, но автоматический сборщик неиспользуемого общего кэша пока не включён. Файлы остаются доступны только через защищённый endpoint; объём каталога может со временем расти.
-- MVP не включает восстановление пароля, подтверждение email, генерацию слов ИИ или обработку фоновой очередью.
-
-## Дерево проекта
+## Project structure
 
 ```text
-backend/          NestJS REST API, Prisma schema/migrations, Jest
-frontend/         React/Vite SPA, Vitest, Playwright
-docker-compose.yml
-docs/             планы и требования
-scripts/          инструменты импорта и конвертации карточек
+backend/            NestJS REST API, Prisma schema and migrations, Jest
+frontend/           React and Vite app, Vitest, Playwright
+docs/               Project requirements, plans, and screenshots
+scripts/            Card import and conversion tools
+docker-compose.yml  App and test services
 ```
 
-## Импорт карточек из XLSX
+## Import cards from XLSX
 
-Скрипт `scripts/import_phrasal_verbs.py` загружает карточки из XLSX в существующую колоду. Подготовьте свою таблицу, создайте колоду в интерфейсе и возьмите её UUID из адреса страницы колоды. Email и пароль можно ввести по запросу. Для запуска без интерактивного ввода задайте `WORDWISE_EMAIL` и `WORDWISE_PASSWORD`.
+Use `scripts/import_phrasal_verbs.py` to load cards into an existing deck. Create a deck in Wordwise and copy its UUID from the deck page URL. The script prompts for your email and password. For non-interactive runs, set `WORDWISE_EMAIL` and `WORDWISE_PASSWORD`.
 
-Сначала запустите предварительный просмотр — без `--apply` скрипт не создаёт карточки:
+The importer expects these exact column headers in this order.
+
+| Header | Contents |
+| --- | --- |
+| `Идиома` | English expression |
+| `Перевод` | Translation |
+| `Описание на английском` | English definition |
+| `Пример` | Example sentence |
+
+Run a dry run first to see the import summary. Replace `DECK_UUID` with your deck's UUID.
 
 ```sh
-python3 scripts/import_phrasal_verbs.py --file cards.xlsx --deck-id UUID_КОЛОДЫ
+python3 scripts/import_phrasal_verbs.py --file cards.xlsx --deck-id DECK_UUID
 ```
 
-После проверки сводки выполните запись:
+When the summary looks right, apply the import.
 
 ```sh
-python3 scripts/import_phrasal_verbs.py --file cards.xlsx --deck-id UUID_КОЛОДЫ --apply
+python3 scripts/import_phrasal_verbs.py --file cards.xlsx --deck-id DECK_UUID --apply
 ```
 
-По умолчанию импорт не запускает TTS. Чтобы сразу создать аудио для английских примеров и фразовых глаголов, добавьте нужные флаги:
+To generate audio during the import, add one or both audio flags. The dry run shows how many audio clips would be generated. With `--apply`, the script reports progress and skips audio that is already ready.
 
 ```sh
-python3 scripts/import_phrasal_verbs.py --file cards.xlsx --deck-id UUID_КОЛОДЫ \
+python3 scripts/import_phrasal_verbs.py --file cards.xlsx --deck-id DECK_UUID \
   --apply --generate-example-audio --generate-word-audio
 ```
 
-Флаги можно использовать отдельно. В dry-run скрипт покажет число аудиозаписей к генерации, не запуская TTS. При `--apply` аудио создаётся для карточек из таблицы, если соответствующий звук ещё не готов; уже готовые звуки пропускаются. По ходу генерации выводится прогресс и статус.
+For local development, the default API URL is `http://localhost:3000` and the default origin is `http://localhost:5173`. With Docker Compose, use `--api-url http://localhost:8080 --origin http://localhost:8080`. You can also set `WORDWISE_API_URL` and `WORDWISE_ORIGIN`.
 
-При локальной разработке скрипт использует API `http://localhost:3000` и Origin `http://localhost:5173`. Для Docker Compose задайте `--api-url http://localhost:8080 --origin http://localhost:8080` или используйте переменные `WORDWISE_API_URL` и `WORDWISE_ORIGIN`. Заголовки таблицы должны идти в таком порядке: `Идиома`, `Перевод`, `Описание на английском`, `Пример`.
-
-Импорт пропускает карточки, если в колоде уже есть та же нормализованная пара «фразовый глагол + перевод». При ошибке скрипт останавливается и показывает строку XLSX; его можно безопасно запустить повторно, чтобы добавить оставшиеся карточки.
+The script skips cards with an existing match in the same deck after normalizing the expression and translation. If an error occurs, it reports the spreadsheet row and stops. Rerun the command to import the remaining cards.
